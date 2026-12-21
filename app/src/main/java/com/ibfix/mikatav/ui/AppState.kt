@@ -1,0 +1,82 @@
+package com.ibfix.mikatav.ui
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.ibfix.mikatav.data.Store
+import com.ibfix.mikatav.speech.Speaker
+import com.ibfix.mikatav.speech.VoiceState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class Screen { ONBOARDING, HOME, SETTINGS }
+
+class AppState(private val ctx: Context, private val scope: CoroutineScope) {
+    var listenerGranted by mutableStateOf(Sys.listenerGranted(ctx)); private set
+    var batteryIgnored by mutableStateOf(Sys.batteryIgnored(ctx)); private set
+    var screen by mutableStateOf(if (Store.onboarded.value) Screen.HOME else Screen.ONBOARDING)
+    var onboardingStep by mutableStateOf(0)
+    var scrollToApps by mutableStateOf(false)
+    private var poll: Job? = null
+    private var waitingForVoiceFix = false
+
+    fun refresh() {
+        listenerGranted = Sys.listenerGranted(ctx)
+        batteryIgnored = Sys.batteryIgnored(ctx)
+        Store.refreshToday()
+        if (waitingForVoiceFix || Speaker.state.value == VoiceState.NO_ENGINE || Speaker.state.value == VoiceState.NO_HEBREW) { waitingForVoiceFix = false; Speaker.recheck() }
+        if (listenerGranted && !Store.serviceConnected.value) Sys.rebind(ctx)
+        advanceOnboarding()
+    }
+
+    private fun advanceOnboarding() {
+        if (screen != Screen.ONBOARDING) return
+        if (onboardingStep == 0 && listenerGranted) onboardingStep = 1
+        if (onboardingStep == 1 && batteryIgnored) onboardingStep = 2
+    }
+
+    /** Step 1: poll while the user is in system settings, so the flow moves on the moment access is granted. */
+    fun requestListener() {
+        Sys.openListenerSettings(ctx)
+        poll?.cancel()
+        poll = scope.launch {
+            while (isActive && !Sys.listenerGranted(ctx)) delay(700)
+            listenerGranted = true
+            advanceOnboarding()
+        }
+    }
+
+    fun requestBattery() {
+        Sys.openBattery(ctx)
+        poll?.cancel()
+        poll = scope.launch {
+            while (isActive && !Sys.batteryIgnored(ctx)) delay(700)
+            batteryIgnored = true
+            advanceOnboarding()
+        }
+    }
+
+    fun skipBattery() { onboardingStep = 2 }
+
+    fun fixVoice() { waitingForVoiceFix = true; Speaker.openFix(ctx) }
+
+    fun finishOnboarding() {
+        var done = false
+        val finish = { if (!done) { done = true; Store.setOnboarded(true); screen = Screen.HOME } }
+        Speaker.speak("הכל מוכן") { finish() }
+        scope.launch { delay(6000); finish() }
+    }
+
+    fun fixService() {
+        if (!listenerGranted) requestListener() else { Sys.rebind(ctx); Sys.openListenerSettings(ctx) }
+    }
+
+    fun test() = Speaker.speak("בדיקה. כך יישמעו ההודעות.")
+
+    fun openAppDetails() = Sys.openAppDetails(ctx)
+    fun openDownloadPage() = Sys.openDownloadPage(ctx)
+}
