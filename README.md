@@ -1,6 +1,6 @@
 # מי כתב
 
-Android app that announces incoming notifications out loud in Hebrew: the sender's name for WhatsApp, "קבוצה" for groups, "שיחה מ…" for incoming calls, and the sender and subject for Gmail. Other apps are silent by default, and each one can be set per app.
+Android app that announces incoming notifications out loud in Hebrew: the sender's name for WhatsApp, "קבוצה" for groups, "שיחה מ…" for incoming calls. Every other app (Gmail included) says its Hebrew spoken name by default (Claude → "קלוד"). Per app: silent / name / name + title, plus sender + subject for Gmail, and an editable spoken name with a preview button. Noise (ongoing, low-importance, silent, media, progress, system UI, updates, bursts within 3 s) is never spoken.
 
 - Download page: https://israelb014.github.io/mi-katav/
 - Everything stays on the phone. The only permission is the battery-optimization exemption. No internet, no contacts, no phone state.

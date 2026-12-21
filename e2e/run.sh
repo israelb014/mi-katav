@@ -19,3 +19,19 @@ GAP=1 post $W --es type msg --es name "'רון'" --es id ron --es text b
 GAP=4 post $W --es type msg --es name "'רון'" --es id ron --es text c
 post e2e.other.shop --es type other --es name "'החבילה שלך בדרך'" --es id o1
 $A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP"
+
+# ---- 1.1.0: other apps (Poster = e2e.other.shop) say the app name; noise is filtered ----
+$A logcat -c
+O=e2e.other.shop
+post $O --es type other --es name "'שלום'" --es id n1                        # -> spoken name
+post $O --es type low --es name "'נמוך'" --es id n2                          # LOW importance -> nothing (the manifest filter "alerting" already drops it)
+post $O --es type silent --es name "'שקט'" --es id n3                        # setSilent -> nothing
+post $O --es type progress --es name "'הורדה'" --es id n4                    # progress -> nothing
+post $O --es type media --es name "'שיר'" --es id n5                         # media -> nothing
+post $O --es type same --es name "'א'" --es id n6                            # -> spoken name
+post $O --es type same --es name "'ב'" --es id n6                            # update, same when -> nothing
+GAP=1 post $O --es type other --es name "'1'" --es id b1                     # -> spoken name
+GAP=1 post $O --es type other --es name "'2'" --es id b2                     # same app <3s -> nothing
+GAP=4 post $O --es type other --es name "'3'" --es id b3                     # same app <3s -> nothing
+echo "---- other apps:"
+$A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP"

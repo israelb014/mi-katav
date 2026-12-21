@@ -20,7 +20,8 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     var batteryIgnored by mutableStateOf(Sys.batteryIgnored(ctx)); private set
     var screen by mutableStateOf(if (Store.onboarded.value) Screen.HOME else Screen.ONBOARDING)
     var onboardingStep by mutableStateOf(0)
-    var scrollToApps by mutableStateOf(false)
+    /** Settings scroll target: "apps" for the list header, or a package name. */
+    var scrollTarget by mutableStateOf<String?>(null)
     private var poll: Job? = null
     private var waitingForVoiceFix = false
 

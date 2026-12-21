@@ -15,6 +15,7 @@ class Post : Activity() {
         super.onCreate(savedInstanceState)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("c", "c", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel("low", "low", NotificationManager.IMPORTANCE_LOW))
         val type = intent.getStringExtra("type") ?: "msg"
         val name = intent.getStringExtra("name") ?: "דנה"
         val text = intent.getStringExtra("text") ?: "שלום"
@@ -37,6 +38,15 @@ class Post : Activity() {
                 .also { if (type == "call") it.setFullScreenIntent(pi, true) }
             "gmail" -> b.setContentTitle(name).setContentText(text).setCategory(NotificationCompat.CATEGORY_EMAIL)
             "summary" -> b.setContentTitle("WhatsApp").setContentText(text).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            "low" -> b.setChannelId("low").setContentTitle(name).setContentText(text)
+            "silent" -> b.setContentTitle(name).setContentText(text).setSilent(true)
+            "progress" -> b.setContentTitle(name).setContentText(text).setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            "media" -> {
+                val m = android.app.Notification.Builder(this, "c").setSmallIcon(android.R.drawable.ic_media_play)
+                    .setContentTitle(name).setStyle(android.app.Notification.MediaStyle()).build()
+                nm.notify(id, m); finish(); return
+            }
+            "same" -> b.setContentTitle(name).setContentText(text).setWhen(System.currentTimeMillis() / 600_000L * 600_000L).setShowWhen(true)
             else -> b.setContentTitle(name).setContentText(text)
         }
         nm.notify(id, b.build())

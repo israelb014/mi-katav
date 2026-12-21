@@ -232,12 +232,21 @@ fun PulseDot(color: Color, active: Boolean) {
 /** Segmented control: one pill per option; the selected one slides a gradient fill. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    Row(
+    // More than three options don't fit one row of Hebrew labels: lay them out two per row.
+    val rows = if (options.size > 3) options.indices.chunked(2) else listOf(options.indices.toList())
+    Column(
         Modifier.fillMaxWidth().clip(Mk.Shape).background(Mk.Bg.copy(alpha = 0.6f)).border(1.dp, Mk.Stroke, Mk.Shape).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        options.forEachIndexed { i, label ->
+        rows.forEach { idx -> SegmentRow(idx.map { it to options[it] }, selected, onSelect) }
+    }
+}
+
+@Composable
+private fun SegmentRow(items: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEach { (i, label) ->
             val on = i == selected
             val bgA by animateFloatAsState(if (on) 1f else 0f, tween(260), label = "seg")
             val tc by animateColorAsState(if (on) Color.White else Mk.TextDim, label = "tc")

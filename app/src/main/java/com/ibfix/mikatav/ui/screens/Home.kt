@@ -57,7 +57,6 @@ import com.ibfix.mikatav.ui.theme.Type
 fun HomeScreen(state: AppState) {
     val master by Store.master.collectAsState()
     val wa by Store.whatsapp.collectAsState()
-    val gm by Store.gmail.collectAsState()
     val today by Store.today.collectAsState()
     val apps by Store.apps.collectAsState()
     val connected by Store.serviceConnected.collectAsState()
@@ -79,7 +78,7 @@ fun HomeScreen(state: AppState) {
                 Text("מקריאה לך מי כתב, בקול", style = Type.Small)
             }
             Box(
-                Modifier.size(52.dp).pressable { state.scrollToApps = false; state.screen = Screen.SETTINGS }
+                Modifier.size(52.dp).pressable { state.scrollTarget = null; state.screen = Screen.SETTINGS }
                     .clip(Mk.Shape).background(Mk.Surface).border(1.dp, Mk.Stroke, Mk.Shape),
                 contentAlignment = Alignment.Center,
             ) { Icon(MkIcons.Sliders, "הגדרות", tint = Mk.Text, modifier = Modifier.size(24.dp)) }
@@ -142,11 +141,17 @@ fun HomeScreen(state: AppState) {
 
         Column(Modifier.alpha(dim), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             ToggleCard(MkIcons.Chat, Mk.WaGreen, "WhatsApp", "שם השולח, ״קבוצה״, ושיחות נכנסות", wa, Store::setWhatsapp, master)
-            ToggleCard(MkIcons.Mail, Mk.MailRed, "Gmail", "מי שלח ומה הנושא", gm, Store::setGmail, master)
+            val gmail = apps.firstOrNull { it.pkg == Packages.GMAIL }
+            val gmMode = gmail?.mode ?: AppMode.NAME
+            ToggleCard(
+                MkIcons.Mail, Mk.MailRed, "Gmail", modeSummary(gmMode, gmail?.spokenName ?: "ג'ימייל"), gmMode != AppMode.SILENT,
+                { on -> Store.setMode(Packages.GMAIL, if (on) AppMode.NAME else AppMode.SILENT, "Gmail") }, master,
+                onClick = { state.scrollTarget = Packages.GMAIL; state.screen = Screen.SETTINGS },
+            )
 
-            val others = apps.filter { !Packages.isSpecial(it.pkg) }
+            val others = apps.filter { !Packages.isSpecial(it.pkg) && it.pkg != Packages.GMAIL }
             val loud = others.count { it.mode != AppMode.SILENT }
-            MkCard(onClick = { state.scrollToApps = true; state.screen = Screen.SETTINGS }) {
+            MkCard(onClick = { state.scrollTarget = "apps"; state.screen = Screen.SETTINGS }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(MkIcons.Grid, Mk.Indigo)
                     Spacer(Modifier.width(14.dp))
@@ -155,7 +160,8 @@ fun HomeScreen(state: AppState) {
                         Text(
                             when {
                                 others.isEmpty() -> "יופיעו כאן אחרי ההתראה הראשונה"
-                                others.size == 1 && loud == 0 -> "אפליקציה אחת, בשקט"
+                                others.size == 1 -> if (loud == 1) "אפליקציה אחת, מוקראת" else "אפליקציה אחת, בשקט"
+                                loud == others.size -> "${others.size} אפליקציות, כולן מוקראות"
                                 loud == 0 -> "${others.size} אפליקציות, כולן בשקט"
                                 else -> "$loud מוקראות מתוך ${others.size}"
                             },
@@ -171,8 +177,11 @@ fun HomeScreen(state: AppState) {
 }
 
 @Composable
-private fun ToggleCard(icon: ImageVector, tint: Color, title: String, sub: String, on: Boolean, set: (Boolean) -> Unit, enabled: Boolean) {
-    MkCard {
+private fun ToggleCard(
+    icon: ImageVector, tint: Color, title: String, sub: String, on: Boolean, set: (Boolean) -> Unit, enabled: Boolean,
+    onClick: (() -> Unit)? = null,
+) {
+    MkCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(icon, tint)
             Spacer(Modifier.width(14.dp))
@@ -185,3 +194,10 @@ private fun ToggleCard(icon: ImageVector, tint: Color, title: String, sub: Strin
     }
 }
 
+
+fun modeSummary(m: AppMode, name: String): String = when (m) {
+    AppMode.SILENT -> "שקט"
+    AppMode.NAME -> "אומר ״$name״"
+    AppMode.NAME_TITLE -> "אומר ״$name״ ואת הכותרת"
+    AppMode.SENDER_SUBJECT -> "מי שלח ומה הנושא"
+}

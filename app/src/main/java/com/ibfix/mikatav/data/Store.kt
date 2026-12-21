@@ -3,13 +3,18 @@ package com.ibfix.mikatav.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.ibfix.mikatav.core.AppMode
+import com.ibfix.mikatav.core.Packages
+import com.ibfix.mikatav.core.SpokenNames
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.time.LocalDate
 
-data class AppEntry(val pkg: String, val label: String, val mode: AppMode, val firstSeen: Long)
+/** [spokenOverride] is the user's own spoken name; null means the default from [SpokenNames]. */
+data class AppEntry(val pkg: String, val label: String, val mode: AppMode, val firstSeen: Long, val spokenOverride: String? = null) {
+    val spokenName: String get() = spokenOverride?.takeIf { it.isNotBlank() } ?: SpokenNames.default(label, pkg)
+}
 
 /** All settings live in one SharedPreferences file on the device. Nothing leaves the phone. */
 object Store {
@@ -17,7 +22,6 @@ object Store {
 
     private val _master = MutableStateFlow(true)
     private val _whatsapp = MutableStateFlow(true)
-    private val _gmail = MutableStateFlow(true)
     private val _headphonesOnly = MutableStateFlow(false)
     private val _rate = MutableStateFlow(1.0f)
     private val _onboarded = MutableStateFlow(false)
@@ -27,7 +31,6 @@ object Store {
 
     val master: StateFlow<Boolean> = _master.asStateFlow()
     val whatsapp: StateFlow<Boolean> = _whatsapp.asStateFlow()
-    val gmail: StateFlow<Boolean> = _gmail.asStateFlow()
     val headphonesOnly: StateFlow<Boolean> = _headphonesOnly.asStateFlow()
     val rate: StateFlow<Float> = _rate.asStateFlow()
     val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
@@ -39,17 +42,16 @@ object Store {
         prefs = ctx.getSharedPreferences("mikatav", Context.MODE_PRIVATE)
         _master.value = prefs.getBoolean("master", true)
         _whatsapp.value = prefs.getBoolean("whatsapp", true)
-        _gmail.value = prefs.getBoolean("gmail", true)
         _headphonesOnly.value = prefs.getBoolean("headphones_only", false)
         _rate.value = prefs.getFloat("rate", 1.0f)
         _onboarded.value = prefs.getBoolean("onboarded", false)
         _apps.value = loadApps()
+        migrate()
         refreshToday()
     }
 
     fun setMaster(v: Boolean) { _master.value = v; prefs.edit().putBoolean("master", v).apply() }
     fun setWhatsapp(v: Boolean) { _whatsapp.value = v; prefs.edit().putBoolean("whatsapp", v).apply() }
-    fun setGmail(v: Boolean) { _gmail.value = v; prefs.edit().putBoolean("gmail", v).apply() }
     fun setHeadphonesOnly(v: Boolean) { _headphonesOnly.value = v; prefs.edit().putBoolean("headphones_only", v).apply() }
     fun setRate(v: Float) { _rate.value = v; prefs.edit().putFloat("rate", v).apply() }
     fun setOnboarded(v: Boolean) { _onboarded.value = v; prefs.edit().putBoolean("onboarded", v).apply() }
@@ -69,7 +71,25 @@ object Store {
         _today.value = v
     }
 
-    fun modeOf(pkg: String): AppMode = _apps.value.firstOrNull { it.pkg == pkg }?.mode ?: AppMode.SILENT
+    fun modeOf(pkg: String): AppMode = _apps.value.firstOrNull { it.pkg == pkg }?.mode ?: AppMode.NAME
+
+    fun entry(pkg: String): AppEntry? = _apps.value.firstOrNull { it.pkg == pkg }
+
+    /**
+     * Schema 2 (v1.1.0): other apps default to the app name instead of silence, and Gmail joins the
+     * per-app list. 1.0.0 stored SILENT as the automatic default for every app it saw, so those become
+     * NAME; Gmail switched off in 1.0.0 stays silent.
+     */
+    private fun migrate() {
+        val schema = prefs.getInt("schema", 1)
+        if (schema >= 2) return
+        var list = _apps.value.map { if (it.mode == AppMode.SILENT) it.copy(mode = AppMode.NAME) else it }
+        if (!prefs.getBoolean("gmail", true) && list.none { it.pkg == Packages.GMAIL }) {
+            list = list + AppEntry(Packages.GMAIL, "Gmail", AppMode.SILENT, System.currentTimeMillis())
+        }
+        save(list)
+        prefs.edit().remove("gmail").putInt("schema", 2).apply()
+    }
 
     /** Returns true when the app was not known before. */
     @Synchronized fun registerApp(pkg: String, label: String): Boolean {
@@ -80,19 +100,38 @@ object Store {
             save(cur.map { if (it.pkg == pkg) it.copy(label = label) else it })
             return false
         }
-        save(cur + AppEntry(pkg, label.ifBlank { pkg }, AppMode.SILENT, System.currentTimeMillis()))
+        save(cur + AppEntry(pkg, label.ifBlank { pkg }, AppMode.NAME, System.currentTimeMillis()))
         return true
     }
 
-    @Synchronized fun setMode(pkg: String, mode: AppMode) {
-        save(_apps.value.map { if (it.pkg == pkg) it.copy(mode = mode) else it })
+    /** Sets the mode, creating the entry if the app has not posted yet (e.g. the Gmail card on Home). */
+    @Synchronized fun setMode(pkg: String, mode: AppMode, labelIfNew: String = pkg) {
+        val cur = _apps.value
+        save(
+            if (cur.any { it.pkg == pkg }) cur.map { if (it.pkg == pkg) it.copy(mode = mode) else it }
+            else cur + AppEntry(pkg, labelIfNew, mode, System.currentTimeMillis())
+        )
+    }
+
+    /** Blank resets to the default spoken name. */
+    @Synchronized fun setSpokenName(pkg: String, name: String, labelIfNew: String = pkg) {
+        val v = name.trim().ifEmpty { null }
+        val cur = _apps.value
+        save(
+            if (cur.any { it.pkg == pkg }) cur.map { if (it.pkg == pkg) it.copy(spokenOverride = v) else it }
+            else cur + AppEntry(pkg, labelIfNew, AppMode.NAME, System.currentTimeMillis(), v)
+        )
     }
 
     private fun save(list: List<AppEntry>) {
         val sorted = list.sortedBy { it.label.lowercase() }
         _apps.value = sorted
         val o = JSONObject()
-        sorted.forEach { o.put(it.pkg, JSONObject().put("l", it.label).put("m", it.mode.name).put("t", it.firstSeen)) }
+        sorted.forEach {
+            val e = JSONObject().put("l", it.label).put("m", it.mode.name).put("t", it.firstSeen)
+            if (it.spokenOverride != null) e.put("s", it.spokenOverride)
+            o.put(it.pkg, e)
+        }
         prefs.edit().putString("apps", o.toString()).apply()
     }
 
@@ -102,7 +141,12 @@ object Store {
             val o = JSONObject(raw)
             o.keys().asSequence().map { k ->
                 val e = o.getJSONObject(k)
-                AppEntry(k, e.optString("l", k), runCatching { AppMode.valueOf(e.optString("m")) }.getOrDefault(AppMode.SILENT), e.optLong("t"))
+                AppEntry(
+                    k, e.optString("l", k),
+                    runCatching { AppMode.valueOf(e.optString("m")) }.getOrDefault(AppMode.NAME),
+                    e.optLong("t"),
+                    e.optString("s", "").ifEmpty { null },
+                )
             }.sortedBy { it.label.lowercase() }.toList()
         }.getOrDefault(emptyList())
     }
