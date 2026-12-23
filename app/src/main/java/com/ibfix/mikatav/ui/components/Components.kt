@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.util.Log
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +61,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ibfix.mikatav.BuildConfig
 import com.ibfix.mikatav.ui.theme.Mk
 import com.ibfix.mikatav.ui.theme.Type
 
@@ -257,7 +263,20 @@ private fun SegmentRow(items: List<Pair<Int, String>>, selected: Int, onSelect: 
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.Small.copy(color = tc, fontSize = Type.Label.fontSize, fontWeight = Type.CardTitle.fontWeight), textAlign = TextAlign.Center, maxLines = 2)
+                // One line, never wrapped or cut: at large system font sizes the label shrinks to fit
+                // (down to a fixed 9dp, independent of the font scale) instead of truncating.
+                val minSize = with(LocalDensity.current) { 9.dp.toSp() }
+                BasicText(
+                    label,
+                    style = Type.Small.copy(fontWeight = Type.CardTitle.fontWeight, textAlign = TextAlign.Center),
+                    color = { tc },
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = minSize, maxFontSize = Type.Label.fontSize, stepSize = 0.5.sp),
+                    onTextLayout = { r ->
+                        if (BuildConfig.DEBUG && r.hasVisualOverflow) Log.w("MiKatav", "SEGMENT_OVERFLOW $label")
+                    },
+                )
             }
         }
     }

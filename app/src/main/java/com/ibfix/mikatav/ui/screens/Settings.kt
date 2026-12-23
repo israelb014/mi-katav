@@ -217,9 +217,16 @@ private val gmailModes = baseModes + AppMode.SENDER_SUBJECT
 
 private fun modeLabel(m: AppMode) = when (m) {
     AppMode.SILENT -> "שקט"
-    AppMode.NAME -> "שם האפליקציה"
-    AppMode.NAME_TITLE -> "שם האפליקציה וכותרת"
-    AppMode.SENDER_SUBJECT -> "שולח ונושא"
+    AppMode.NAME -> "שם"
+    AppMode.NAME_TITLE -> "שם + כותרת"
+    AppMode.SENDER_SUBJECT -> "שולח + נושא"
+}
+
+private fun modeHint(m: AppMode) = when (m) {
+    AppMode.SILENT -> "לא מקריא כלום"
+    AppMode.NAME -> "אומר רק את שם האפליקציה"
+    AppMode.NAME_TITLE -> "אומר את שם האפליקציה ואת כותרת ההתראה"
+    AppMode.SENDER_SUBJECT -> "אומר מי שלח את המייל ומה הנושא"
 }
 
 @Composable
@@ -266,6 +273,8 @@ private fun AppRow(app: AppEntry) {
         }
         Spacer(Modifier.height(12.dp))
         Segmented(modes.map(::modeLabel), modes.indexOf(app.mode).coerceAtLeast(0)) { Store.setMode(app.pkg, modes[it], app.label) }
+        Spacer(Modifier.height(8.dp))
+        Text(modeHint(app.mode), style = Type.Small.copy(color = Mk.TextFaint), modifier = Modifier.padding(start = 6.dp))
     }
 }
 
