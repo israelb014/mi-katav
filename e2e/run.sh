@@ -35,3 +35,16 @@ GAP=1 post $O --es type other --es name "'2'" --es id b2                     # s
 GAP=4 post $O --es type other --es name "'3'" --es id b3                     # same app <3s -> nothing
 echo "---- other apps:"
 $A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP"
+
+# ---- 1.2.0: glasses reminder. The debug-only DebugDriveReceiver fakes Play services' transition intent. ----
+# Clears the 30-minute gate first, so the first drive reminds and the rest are blocked.
+$A shell am force-stop com.ibfix.mikatav
+$A shell "run-as com.ibfix.mikatav sed -i /last_reminder/d shared_prefs/mikatav.xml"
+$A shell cmd notification allow_listener com.ibfix.mikatav/com.ibfix.mikatav.service.NotifListener; sleep 4
+$A logcat -c
+D="$A shell am broadcast -f 0x20 -n com.ibfix.mikatav/.glasses.DebugDriveReceiver"
+$D --es kind enter >/dev/null; sleep 2                    # -> SPEAK ישראל, שים משקפיים
+$D --es kind enter --ei count 2 >/dev/null; sleep 2       # within 30 min -> nothing
+$D --es kind exit >/dev/null; $D --es kind walk >/dev/null; sleep 2   # not a drive start -> nothing
+echo "---- glasses:"
+$A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP|GLASSES"

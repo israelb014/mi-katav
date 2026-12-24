@@ -2,8 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The only permission: lets onboarding open the system "ignore battery optimization" dialog. -->
+    <!-- Lets onboarding open the system "ignore battery optimization" dialog. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Glasses reminder: drive start from Activity Recognition (Android 10+ name, and Play services' name before 10). -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" android:maxSdkVersion="28" />
+    <!-- Glasses reminder notification (Android 13+ asks for it). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- androidx.core adds this for receivers; the app registers none. -->
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
     <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
@@ -53,6 +58,15 @@
                 android:name="android.service.notification.default_filter_types"
                 android:value="conversations|alerting" />
         </service>
+
+        <!-- Activity Recognition transitions arrive here through our own explicit PendingIntent. -->
+        <receiver android:name=".glasses.DriveReceiver" android:exported="false" />
+        <!-- Register again after an app update. -->
+        <receiver android:name=".glasses.UpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

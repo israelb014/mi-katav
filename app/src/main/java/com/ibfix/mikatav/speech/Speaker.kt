@@ -168,10 +168,11 @@ object Speaker {
 
     /**
      * Why speaking is not allowed right now, or null when it is. Uses only AudioManager and
-     * NotificationManager state, which needs no runtime permission.
+     * NotificationManager state, which needs no runtime permission. The glasses reminder has its own
+     * switch, so it passes [ignoreMaster].
      */
-    fun blockReason(isCallAnnouncement: Boolean = false): String? {
-        if (!Store.master.value) return "master off"
+    fun blockReason(isCallAnnouncement: Boolean = false, ignoreMaster: Boolean = false): String? {
+        if (!ignoreMaster && !Store.master.value) return "master off"
         val am = app.getSystemService(AudioManager::class.java)
         if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return "ringer silent/vibrate"
         val nm = app.getSystemService(NotificationManager::class.java)

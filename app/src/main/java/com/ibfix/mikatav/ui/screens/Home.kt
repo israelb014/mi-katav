@@ -1,5 +1,9 @@
 package com.ibfix.mikatav.ui.screens
 
+import android.Manifest
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -28,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -36,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.ibfix.mikatav.core.AppMode
+import com.ibfix.mikatav.core.DriveReminder
 import com.ibfix.mikatav.core.Packages
 import com.ibfix.mikatav.data.Store
 import com.ibfix.mikatav.speech.Speaker
@@ -52,6 +60,10 @@ import com.ibfix.mikatav.ui.components.pressable
 import com.ibfix.mikatav.ui.icons.MkIcons
 import com.ibfix.mikatav.ui.theme.Mk
 import com.ibfix.mikatav.ui.theme.Type
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun HomeScreen(state: AppState) {
@@ -172,8 +184,66 @@ fun HomeScreen(state: AppState) {
                 }
             }
         }
+        GlassesCard(state)
         Spacer(Modifier.height(8.dp))
     }
+}
+
+@Composable
+private fun GlassesCard(state: AppState) {
+    val on by Store.glasses.collectAsState()
+    val lastDrive by Store.lastDrive.collectAsState()
+    var askedAt by remember { mutableLongStateOf(0L) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        state.refreshGlasses()
+        // Answered with no dialog shown = the system will not ask again; the switch is in app settings.
+        if (res.values.any { !it } && SystemClock.elapsedRealtime() - askedAt < 400) state.openAppDetails()
+    }
+    val needsOk = on && (state.glassesMissing.isNotEmpty() || state.notificationsOff)
+
+    MkCard(highlight = if (needsOk) Mk.Amber else null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(MkIcons.Glasses, if (on) Mk.Mint else Mk.TextDim)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("תזכורת משקפיים", style = Type.CardTitle)
+                Text(if (on) "בתחילת נסיעה: ״${DriveReminder.TEXT}״" else "כבויה", style = Type.Small)
+            }
+            MkToggle(on, state::setGlasses)
+        }
+        AnimatedVisibility(needsOk, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (Manifest.permission.ACTIVITY_RECOGNITION in state.glassesMissing) "צריך אישור לזיהוי נסיעה" else "צריך אישור להתראות",
+                    style = Type.Small, modifier = Modifier.weight(1f),
+                )
+                SecondaryButton("אישור", tint = Mk.Amber) {
+                    val missing = state.glassesMissing
+                    if (missing.isNotEmpty()) { askedAt = SystemClock.elapsedRealtime(); ask.launch(missing.toTypedArray()) }
+                    else state.openNotificationSettings()
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(lastDriveText(lastDrive), style = Type.Small, modifier = Modifier.weight(1f))
+            SecondaryButton("נסה עכשיו", icon = MkIcons.Speaker, tint = Mk.Mint, onClick = state::tryGlasses)
+        }
+    }
+}
+
+private fun lastDriveText(t: Long): String {
+    if (t <= 0) return "עוד לא זוהתה נסיעה"
+    val zone = ZoneId.systemDefault()
+    val dt = Instant.ofEpochMilli(t).atZone(zone)
+    val today = LocalDate.now(zone)
+    val time = dt.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val day = when (dt.toLocalDate()) {
+        today -> "היום"
+        today.minusDays(1) -> "אתמול"
+        else -> dt.format(DateTimeFormatter.ofPattern("d.M"))
+    }
+    return "נסיעה אחרונה: $day, $time"
 }
 
 @Composable

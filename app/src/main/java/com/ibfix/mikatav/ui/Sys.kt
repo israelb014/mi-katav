@@ -13,7 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.ibfix.mikatav.BuildConfig
 import com.ibfix.mikatav.service.NotifListener
 
-/** System checks and the screens we send the user to. No runtime permissions involved. */
+/** System checks and the screens we send the user to. */
 object Sys {
     fun listenerGranted(ctx: Context) = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
@@ -35,6 +35,12 @@ object Sys {
     )
 
     fun openAppDetails(ctx: Context) = go(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+
+    fun openNotificationSettings(ctx: Context) = go(
+        ctx,
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")),
+    )
 
     fun openDownloadPage(ctx: Context) = go(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOWNLOAD_PAGE)))
 

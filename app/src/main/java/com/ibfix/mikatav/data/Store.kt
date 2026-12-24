@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.ibfix.mikatav.core.AppMode
 import com.ibfix.mikatav.core.Packages
 import com.ibfix.mikatav.core.SpokenNames
+import com.ibfix.mikatav.core.TimeStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,8 @@ object Store {
     private val _today = MutableStateFlow(0)
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     private val _serviceConnected = MutableStateFlow(false)
+    private val _glasses = MutableStateFlow(true)
+    private val _lastDrive = MutableStateFlow(0L)
 
     val master: StateFlow<Boolean> = _master.asStateFlow()
     val whatsapp: StateFlow<Boolean> = _whatsapp.asStateFlow()
@@ -37,6 +40,10 @@ object Store {
     val today: StateFlow<Int> = _today.asStateFlow()
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
     val serviceConnected: StateFlow<Boolean> = _serviceConnected.asStateFlow()
+    /** Glasses reminder on drive start (on by default). */
+    val glasses: StateFlow<Boolean> = _glasses.asStateFlow()
+    /** When a drive start was last detected (0 = never). */
+    val lastDrive: StateFlow<Long> = _lastDrive.asStateFlow()
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("mikatav", Context.MODE_PRIVATE)
@@ -45,6 +52,8 @@ object Store {
         _headphonesOnly.value = prefs.getBoolean("headphones_only", false)
         _rate.value = prefs.getFloat("rate", 1.0f)
         _onboarded.value = prefs.getBoolean("onboarded", false)
+        _glasses.value = prefs.getBoolean("glasses", true)
+        _lastDrive.value = prefs.getLong("last_drive", 0L)
         _apps.value = loadApps()
         migrate()
         refreshToday()
@@ -56,6 +65,14 @@ object Store {
     fun setRate(v: Float) { _rate.value = v; prefs.edit().putFloat("rate", v).apply() }
     fun setOnboarded(v: Boolean) { _onboarded.value = v; prefs.edit().putBoolean("onboarded", v).apply() }
     fun setServiceConnected(v: Boolean) { _serviceConnected.value = v }
+    fun setGlasses(v: Boolean) { _glasses.value = v; prefs.edit().putBoolean("glasses", v).apply() }
+    fun setLastDrive(v: Long) { _lastDrive.value = v; prefs.edit().putLong("last_drive", v).commit() }
+
+    /** Time of the last glasses reminder, written with commit() so it is on disk before the next event. */
+    val lastReminder = object : TimeStore {
+        override fun get() = prefs.getLong("last_reminder", 0L)
+        override fun set(v: Long) { prefs.edit().putLong("last_reminder", v).commit() }
+    }
 
     private fun dayKey() = "count_" + LocalDate.now().toString()
 

@@ -1,10 +1,13 @@
 package com.ibfix.mikatav.ui
 
+import android.Manifest
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ibfix.mikatav.data.Store
+import com.ibfix.mikatav.glasses.Glasses
 import com.ibfix.mikatav.speech.Speaker
 import com.ibfix.mikatav.speech.VoiceState
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +25,10 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     var onboardingStep by mutableStateOf(0)
     /** Settings scroll target: "apps" for the list header, or a package name. */
     var scrollTarget by mutableStateOf<String?>(null)
+    /** Runtime permissions the glasses reminder still needs. */
+    var glassesMissing by mutableStateOf(Glasses.missingPermissions(ctx)); private set
+    /** Notifications for the app are switched off (no runtime permission to ask for; needs settings). */
+    var notificationsOff by mutableStateOf(!NotificationManagerCompat.from(ctx).areNotificationsEnabled()); private set
     private var poll: Job? = null
     private var waitingForVoiceFix = false
 
@@ -29,6 +36,7 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
         listenerGranted = Sys.listenerGranted(ctx)
         batteryIgnored = Sys.batteryIgnored(ctx)
         Store.refreshToday()
+        refreshGlasses()
         if (waitingForVoiceFix || Speaker.state.value == VoiceState.NO_ENGINE || Speaker.state.value == VoiceState.NO_HEBREW) { waitingForVoiceFix = false; Speaker.recheck() }
         if (listenerGranted && !Store.serviceConnected.value) Sys.rebind(ctx)
         advanceOnboarding()
@@ -75,6 +83,18 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     fun fixService() {
         if (!listenerGranted) requestListener() else { Sys.rebind(ctx); Sys.openListenerSettings(ctx) }
     }
+
+    /** Re-reads the glasses permissions and registers the moment detection becomes allowed. */
+    fun refreshGlasses() {
+        val couldDetect = Manifest.permission.ACTIVITY_RECOGNITION !in glassesMissing
+        glassesMissing = Glasses.missingPermissions(ctx)
+        notificationsOff = !NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        if (!couldDetect && Manifest.permission.ACTIVITY_RECOGNITION !in glassesMissing) Glasses.sync(ctx, "permission granted")
+    }
+
+    fun setGlasses(on: Boolean) = Glasses.setEnabled(ctx, on)
+    fun tryGlasses() = Glasses.tryNow(ctx)
+    fun openNotificationSettings() = Sys.openNotificationSettings(ctx)
 
     fun test() = Speaker.speak("בדיקה. כך יישמעו ההודעות.")
 

@@ -22,6 +22,7 @@ import com.ibfix.mikatav.core.NotifData
 import com.ibfix.mikatav.core.Packages
 import com.ibfix.mikatav.core.RuleConfig
 import com.ibfix.mikatav.data.Store
+import com.ibfix.mikatav.glasses.Glasses
 import com.ibfix.mikatav.speech.Speaker
 import java.io.File
 import java.util.concurrent.Executors
@@ -30,6 +31,8 @@ class NotifListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Store.setServiceConnected(true)
+        // Runs after every boot (the system binds the listener) and every rebind.
+        Glasses.sync(this, "listener connected")
         runCatching { activeNotifications?.forEach { announcer.prime(extract(it)) } }
     }
 
