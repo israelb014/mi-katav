@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,9 +44,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.ibfix.mikatav.core.AppMode
+import com.ibfix.mikatav.core.Detection
 import com.ibfix.mikatav.core.DriveReminder
 import com.ibfix.mikatav.core.Packages
 import com.ibfix.mikatav.data.Store
+import com.ibfix.mikatav.glasses.Glasses
 import com.ibfix.mikatav.speech.Speaker
 import com.ibfix.mikatav.speech.VoiceState
 import com.ibfix.mikatav.ui.AppState
@@ -193,6 +196,8 @@ fun HomeScreen(state: AppState) {
 private fun GlassesCard(state: AppState) {
     val on by Store.glasses.collectAsState()
     val lastDrive by Store.lastDrive.collectAsState()
+    val reg by Store.reg.collectAsState()
+    val st = Detection.status(on, Manifest.permission.ACTIVITY_RECOGNITION !in state.glassesMissing, reg, System.currentTimeMillis(), Glasses.bootTime())
     var askedAt by remember { mutableLongStateOf(0L) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         state.refreshGlasses()
@@ -210,6 +215,21 @@ private fun GlassesCard(state: AppState) {
                 Text(if (on) "בתחילת נסיעה: ״${DriveReminder.TEXT}״" else "כבויה", style = Type.Small)
             }
             MkToggle(on, state::setGlasses)
+        }
+        // Registration status; opens the detection details.
+        Row(
+            Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mk.SurfaceHigh)
+                .pressable { state.screen = Screen.DETECTION }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PulseDot(if (st.registered) Mk.Mint else if (on) Mk.Danger else Mk.TextFaint, st.registered)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (st.registered) "רשום לזיהוי" else "לא רשום לזיהוי", style = Type.Small.copy(color = Mk.Text))
+                st.reason?.let { Text(it, style = Type.Small) }
+            }
+            Text("פרטי זיהוי", style = Type.Small)
+            Icon(MkIcons.Chevron, null, tint = Mk.TextFaint, modifier = Modifier.size(20.dp))
         }
         AnimatedVisibility(needsOk, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {

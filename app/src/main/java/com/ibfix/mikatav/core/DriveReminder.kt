@@ -7,19 +7,6 @@ object DriveReminder {
     const val COOLDOWN_MS = 30 * 60_000L
     /** Play services may deliver a batched transition late; an old one is not "starting a drive now". */
     const val MAX_EVENT_AGE_MS = 10 * 60_000L
-
-    /** Values of DetectedActivity.IN_VEHICLE and ActivityTransition.ACTIVITY_TRANSITION_ENTER. */
-    const val IN_VEHICLE = 0
-    const val ENTER = 0
-
-    /** One transition event; [ageMs] is how long ago it happened. */
-    data class Event(val activity: Int, val transition: Int, val ageMs: Long)
-
-    /** The age of the newest IN_VEHICLE ENTER in [events], or null when there is none. */
-    fun driveStartAge(events: List<Event>): Long? =
-        events.filter { it.activity == IN_VEHICLE && it.transition == ENTER }.minOfOrNull { it.ageMs.coerceAtLeast(0) }
-
-    fun isFreshDriveStart(events: List<Event>): Boolean = driveStartAge(events)?.let { it <= MAX_EVENT_AGE_MS } == true
 }
 
 /** Where the time of the last reminder is kept. On the device this is SharedPreferences (survives app close). */

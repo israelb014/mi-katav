@@ -1,11 +1,16 @@
 package com.ibfix.mikatav.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ibfix.mikatav.core.Detection.Trigger
 import com.ibfix.mikatav.data.Store
 import com.ibfix.mikatav.glasses.Glasses
 import com.ibfix.mikatav.speech.Speaker
@@ -16,7 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class Screen { ONBOARDING, HOME, SETTINGS }
+enum class Screen { ONBOARDING, HOME, SETTINGS, DETECTION }
 
 class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     var listenerGranted by mutableStateOf(Sys.listenerGranted(ctx)); private set
@@ -36,7 +41,9 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
         listenerGranted = Sys.listenerGranted(ctx)
         batteryIgnored = Sys.batteryIgnored(ctx)
         Store.refreshToday()
-        refreshGlasses()
+        refreshGlasses(syncOnGrant = false)
+        // Every app open registers again (same PendingIntent, so never a duplicate).
+        Glasses.sync(ctx, Trigger.APP_OPEN)
         if (waitingForVoiceFix || Speaker.state.value == VoiceState.NO_ENGINE || Speaker.state.value == VoiceState.NO_HEBREW) { waitingForVoiceFix = false; Speaker.recheck() }
         if (listenerGranted && !Store.serviceConnected.value) Sys.rebind(ctx)
         advanceOnboarding()
@@ -85,15 +92,23 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     /** Re-reads the glasses permissions and registers the moment detection becomes allowed. */
-    fun refreshGlasses() {
+    fun refreshGlasses(syncOnGrant: Boolean = true) {
         val couldDetect = Manifest.permission.ACTIVITY_RECOGNITION !in glassesMissing
         glassesMissing = Glasses.missingPermissions(ctx)
         notificationsOff = !NotificationManagerCompat.from(ctx).areNotificationsEnabled()
-        if (!couldDetect && Manifest.permission.ACTIVITY_RECOGNITION !in glassesMissing) Glasses.sync(ctx, "permission granted")
+        if (syncOnGrant && !couldDetect && Manifest.permission.ACTIVITY_RECOGNITION !in glassesMissing) Glasses.sync(ctx, Trigger.PERMISSION)
     }
 
     fun setGlasses(on: Boolean) = Glasses.setEnabled(ctx, on)
     fun tryGlasses() = Glasses.tryNow(ctx)
+
+    /** "העתק פרטים": the detection details as plain text on the clipboard. */
+    fun copyDetails() {
+        val cm = ctx.getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("פרטי זיהוי", Glasses.details(ctx, batteryIgnored, listenerGranted)))
+        // Android 13+ shows its own confirmation.
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "הפרטים הועתקו", Toast.LENGTH_SHORT).show()
+    }
     fun openNotificationSettings() = Sys.openNotificationSettings(ctx)
 
     fun test() = Speaker.speak("בדיקה. כך יישמעו ההודעות.")

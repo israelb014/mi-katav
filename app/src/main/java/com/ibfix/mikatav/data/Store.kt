@@ -3,12 +3,14 @@ package com.ibfix.mikatav.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.ibfix.mikatav.core.AppMode
+import com.ibfix.mikatav.core.Detection
 import com.ibfix.mikatav.core.Packages
 import com.ibfix.mikatav.core.SpokenNames
 import com.ibfix.mikatav.core.TimeStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
@@ -16,6 +18,9 @@ import java.time.LocalDate
 data class AppEntry(val pkg: String, val label: String, val mode: AppMode, val firstSeen: Long, val spokenOverride: String? = null) {
     val spokenName: String get() = spokenOverride?.takeIf { it.isNotBlank() } ?: SpokenNames.default(label, pkg)
 }
+
+/** One received Activity Recognition intent/event: [what] (e.g. "IN_VEHICLE ENTER"), [result], and when it happened. */
+data class DriveLogEntry(val at: Long, val what: String, val result: String, val eventAt: Long = 0)
 
 /** All settings live in one SharedPreferences file on the device. Nothing leaves the phone. */
 object Store {
@@ -31,6 +36,8 @@ object Store {
     private val _serviceConnected = MutableStateFlow(false)
     private val _glasses = MutableStateFlow(true)
     private val _lastDrive = MutableStateFlow(0L)
+    private val _reg = MutableStateFlow(Detection.Reg())
+    private val _driveLog = MutableStateFlow<List<DriveLogEntry>>(emptyList())
 
     val master: StateFlow<Boolean> = _master.asStateFlow()
     val whatsapp: StateFlow<Boolean> = _whatsapp.asStateFlow()
@@ -44,6 +51,10 @@ object Store {
     val glasses: StateFlow<Boolean> = _glasses.asStateFlow()
     /** When a drive start was last detected (0 = never). */
     val lastDrive: StateFlow<Long> = _lastDrive.asStateFlow()
+    /** Activity Recognition registration state (kept on the phone only). */
+    val reg: StateFlow<Detection.Reg> = _reg.asStateFlow()
+    /** Last 50 received transition intents/events, newest first (kept on the phone only). */
+    val driveLog: StateFlow<List<DriveLogEntry>> = _driveLog.asStateFlow()
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("mikatav", Context.MODE_PRIVATE)
@@ -54,6 +65,11 @@ object Store {
         _onboarded.value = prefs.getBoolean("onboarded", false)
         _glasses.value = prefs.getBoolean("glasses", true)
         _lastDrive.value = prefs.getLong("last_drive", 0L)
+        _reg.value = Detection.Reg(
+            prefs.getLong("reg_attempt", 0L), prefs.getLong("reg_success", 0L), prefs.getBoolean("reg_failed", false),
+            prefs.getString("reg_error", null), prefs.getString("reg_trigger", null),
+        )
+        _driveLog.value = loadLog()
         _apps.value = loadApps()
         migrate()
         refreshToday()
@@ -67,6 +83,32 @@ object Store {
     fun setServiceConnected(v: Boolean) { _serviceConnected.value = v }
     fun setGlasses(v: Boolean) { _glasses.value = v; prefs.edit().putBoolean("glasses", v).apply() }
     fun setLastDrive(v: Long) { _lastDrive.value = v; prefs.edit().putLong("last_drive", v).commit() }
+
+    @Synchronized fun regAttempt(now: Long, trigger: String) = saveReg(_reg.value.copy(lastAttempt = now, trigger = trigger))
+    @Synchronized fun regResult(ok: Boolean, now: Long, error: String?) = saveReg(
+        if (ok) _reg.value.copy(lastSuccess = now, lastFailed = false, error = null) else _reg.value.copy(lastFailed = true, error = error)
+    )
+    /** After unregistering (switch off). Keeps the last attempt time for the details screen. */
+    @Synchronized fun regCleared() = saveReg(_reg.value.copy(lastSuccess = 0, lastFailed = false, error = null))
+
+    private fun saveReg(r: Detection.Reg) {
+        _reg.value = r
+        prefs.edit().putLong("reg_attempt", r.lastAttempt).putLong("reg_success", r.lastSuccess).putBoolean("reg_failed", r.lastFailed)
+            .putString("reg_error", r.error).putString("reg_trigger", r.trigger).commit()
+    }
+
+    @Synchronized fun appendLog(e: DriveLogEntry) {
+        val list = Detection.append(_driveLog.value, e)
+        _driveLog.value = list
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("t", it.at).put("w", it.what).put("r", it.result).put("e", it.eventAt)) }
+        prefs.edit().putString("drive_log", a.toString()).apply()
+    }
+
+    private fun loadLog(): List<DriveLogEntry> = runCatching {
+        val a = JSONArray(prefs.getString("drive_log", "[]"))
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { DriveLogEntry(it.optLong("t"), it.optString("w"), it.optString("r"), it.optLong("e")) } }
+    }.getOrDefault(emptyList())
 
     /** Time of the last glasses reminder, written with commit() so it is on disk before the next event. */
     val lastReminder = object : TimeStore {

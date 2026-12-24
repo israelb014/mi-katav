@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import com.ibfix.mikatav.ui.theme.Mk
 import com.ibfix.mikatav.ui.components.GlowBackground
+import com.ibfix.mikatav.ui.screens.DetectionScreen
 import com.ibfix.mikatav.ui.screens.HomeScreen
 import com.ibfix.mikatav.ui.screens.OnboardingScreen
 import com.ibfix.mikatav.ui.screens.SettingsScreen
@@ -41,6 +42,7 @@ fun AppRoot(state: AppState) {
                 Screen.ONBOARDING -> OnboardingScreen(state)
                 Screen.HOME -> HomeScreen(state)
                 Screen.SETTINGS -> SettingsScreen(state)
+                Screen.DETECTION -> DetectionScreen(state)
             }
         }
         // Scrim so scrolled content doesn't collide with the status bar icons.
@@ -49,5 +51,5 @@ fun AppRoot(state: AppState) {
                 .background(Brush.verticalGradient(listOf(Mk.Bg.copy(alpha = 0.8f), Mk.Bg.copy(alpha = 0.45f))))
         )
     }
-    BackHandler(enabled = state.screen == Screen.SETTINGS) { state.screen = Screen.HOME }
+    BackHandler(enabled = state.screen == Screen.SETTINGS || state.screen == Screen.DETECTION) { state.screen = Screen.HOME }
 }

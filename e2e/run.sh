@@ -48,3 +48,19 @@ $D --es kind enter --ei count 2 >/dev/null; sleep 2       # within 30 min -> not
 $D --es kind exit >/dev/null; $D --es kind walk >/dev/null; sleep 2   # not a drive start -> nothing
 echo "---- glasses:"
 $A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP|GLASSES"
+
+# ---- 1.3.0: control events (logged only) and an intent without a result ----
+$A logcat -c
+$D --es kind still >/dev/null; $D --es kind walk >/dev/null; $D --es kind exit >/dev/null; $D --es kind noresult >/dev/null; sleep 2
+echo "---- control events (no SPEAK expected):"
+$A logcat -d -s MiKatav:I | grep -E "SPEAK|SKIP|GLASSES"
+
+# ---- 1.3.0: registration refresh from an incoming notification (6 hours / retry after failure, once a minute) ----
+$A logcat -c
+O=e2e.other.shop
+$D --es kind regage --el ago_ms 60000 >/dev/null;              post $O --es type other --es name "'r1'" --es id r1   # 1 min old, after boot -> no registration
+$D --es kind regage --el ago_ms 21700000 >/dev/null;           post $O --es type other --es name "'r2'" --es id r2   # >6h old -> registered (NOTIFICATION)
+$D --es kind regage --el ago_ms 1000 --ez fail true >/dev/null;  post $O --es type other --es name "'r3'" --es id r3 # failed 1s ago -> no retry yet
+$D --es kind regage --el ago_ms 61000 --ez fail true >/dev/null; post $O --es type other --es name "'r4'" --es id r4 # failed 61s ago -> registered (NOTIFICATION)
+echo "---- registration from notifications (expect exactly 2 NOTIFICATION registrations):"
+$A logcat -d -s MiKatav:I | grep -E "GLASSES registered|GLASSES register failed"

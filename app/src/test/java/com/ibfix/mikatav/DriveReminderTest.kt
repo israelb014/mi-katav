@@ -2,7 +2,12 @@ package com.ibfix.mikatav
 
 import com.ibfix.mikatav.core.Announcer
 import com.ibfix.mikatav.core.DriveReminder
-import com.ibfix.mikatav.core.DriveReminder.Event
+import com.ibfix.mikatav.core.Detection
+import com.ibfix.mikatav.core.Detection.Event
+import com.ibfix.mikatav.core.Detection.Outcome
+import com.ibfix.mikatav.core.Detection.Reg
+import com.ibfix.mikatav.core.Detection.Status
+import com.ibfix.mikatav.core.Detection.Trigger
 import com.ibfix.mikatav.core.NotifData
 import com.ibfix.mikatav.core.ReminderGate
 import com.ibfix.mikatav.core.RuleConfig
@@ -80,22 +85,105 @@ class DriveReminderTest {
         assertEquals(1, passed.get())
     }
 
-    @Test fun repeatedEnterInOneBatchIsOneDrive() {
-        val events = listOf(Event(0, 0, 3_000), Event(0, 0, 1_000))
-        assertTrue(DriveReminder.isFreshDriveStart(events))
-        assertEquals(1_000L, DriveReminder.driveStartAge(events))
+    private fun ev(a: Int, t: Int, age: Long = 0) = Event(a, t, age)
+    private val enter = ev(Detection.IN_VEHICLE, Detection.ENTER)
+
+    @Test fun repeatedEnterInOneBatchIsOneReminder() {
+        val h = Detection.handle(listOf(ev(0, 0, 3_000), ev(0, 0, 1_000)), true, ReminderGate(MemStore()), t0)
+        assertEquals(1, h.outcomes.count { it.second == Outcome.REMINDED })
+        assertEquals(Outcome.COOLDOWN, h.outcomes.last().second)
+        assertEquals(1_000L, h.lastDriveAgeMs)
     }
 
-    @Test fun onlyVehicleEnterCounts() {
-        assertFalse(DriveReminder.isFreshDriveStart(listOf(Event(0, 1, 0)))) // IN_VEHICLE EXIT
-        assertFalse(DriveReminder.isFreshDriveStart(listOf(Event(7, 0, 0)))) // WALKING ENTER
-        assertFalse(DriveReminder.isFreshDriveStart(emptyList()))
-        assertTrue(DriveReminder.isFreshDriveStart(listOf(Event(7, 0, 0), Event(0, 0, 0))))
+    @Test fun controlEventsNeverRemindNorSetLastDrive() {
+        val s = MemStore()
+        val control = listOf(
+            ev(Detection.IN_VEHICLE, Detection.EXIT), ev(Detection.WALKING, Detection.ENTER), ev(Detection.STILL, Detection.ENTER),
+        )
+        val h = Detection.handle(control, true, ReminderGate(s), t0)
+        assertFalse(h.remind)
+        assertNull(h.lastDriveAgeMs)
+        assertTrue(h.outcomes.all { it.second == Outcome.CONTROL })
+        assertEquals(0L, s.v) // the 30-minute window was not used up
+        assertTrue(Detection.handle(listOf(enter), true, ReminderGate(s), t0).remind)
     }
 
-    @Test fun staleDriveStartDoesNotRemind() {
-        assertFalse(DriveReminder.isFreshDriveStart(listOf(Event(0, 0, 11 * min))))
-        assertTrue(DriveReminder.isFreshDriveStart(listOf(Event(0, 0, 9 * min))))
+    @Test fun controlEventsMixedWithDriveStart() {
+        val h = Detection.handle(listOf(ev(Detection.STILL, Detection.ENTER, 5_000), enter, ev(Detection.WALKING, Detection.ENTER)), true, ReminderGate(MemStore()), t0)
+        assertTrue(h.remind)
+        assertEquals(listOf(Outcome.CONTROL, Outcome.REMINDED, Outcome.CONTROL), h.outcomes.map { it.second })
+    }
+
+    @Test fun thirtyMinuteLimitThroughHandle() {
+        val g = ReminderGate(MemStore())
+        assertTrue(Detection.handle(listOf(enter), true, g, t0).remind)
+        assertEquals(Outcome.COOLDOWN, Detection.handle(listOf(enter), true, g, t0 + 29 * min).outcomes.single().second)
+        assertTrue(Detection.handle(listOf(enter), true, g, t0 + 30 * min).remind)
+    }
+
+    @Test fun staleOrSwitchedOffDriveStartSetsLastDriveOnly() {
+        val s = MemStore()
+        val stale = Detection.handle(listOf(ev(0, 0, 11 * min)), true, ReminderGate(s), t0)
+        assertEquals(Outcome.STALE, stale.outcomes.single().second)
+        assertEquals(11 * min, stale.lastDriveAgeMs)
+        val off = Detection.handle(listOf(enter), false, ReminderGate(s), t0)
+        assertEquals(Outcome.OFF, off.outcomes.single().second)
+        assertEquals(0L, off.lastDriveAgeMs)
+        assertEquals(0L, s.v)
+    }
+
+    // ---- registration policy ----
+    private val boot = t0 - 24 * 60 * min
+    private val h6 = 6 * 60 * min
+
+    @Test fun notificationRegistersOnlyAfterSixHours() {
+        val r = Reg(lastAttempt = t0, lastSuccess = t0)
+        assertFalse(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + min, boot))
+        assertFalse(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + h6 - 1, boot))
+        assertTrue(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + h6, boot))
+    }
+
+    @Test fun appOpenAndOtherTriggersAlwaysRegister() {
+        val r = Reg(lastAttempt = t0, lastSuccess = t0)
+        for (t in Trigger.values().filter { it != Trigger.NOTIFICATION }) assertTrue(t.name, Detection.shouldRegister(t, r, t0 + 1, boot))
+    }
+
+    @Test fun failureRetriesOnNextNotificationAtMostOncePerMinute() {
+        val r = Reg(lastAttempt = t0, lastSuccess = t0 - min * 90, lastFailed = true, error = "1000")
+        assertFalse(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + 1_000, boot))
+        assertFalse(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + 59_999, boot))
+        assertTrue(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + 60_000, boot))
+    }
+
+    @Test fun inFlightAttemptIsNotRepeated() {
+        val r = Reg(lastAttempt = t0, lastSuccess = 0)
+        assertFalse(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + 5_000, boot))
+        assertTrue(Detection.shouldRegister(Trigger.NOTIFICATION, r, t0 + 61_000, boot))
+    }
+
+    @Test fun neverRegisteredOrBeforeBootRegisters() {
+        assertTrue(Detection.shouldRegister(Trigger.NOTIFICATION, Reg(), t0, boot))
+        val old = Reg(lastAttempt = boot - min, lastSuccess = boot - min)
+        assertTrue(Detection.shouldRegister(Trigger.NOTIFICATION, old, t0, boot))
+    }
+
+    @Test fun statusLine() {
+        val ok = Reg(lastAttempt = t0, lastSuccess = t0)
+        assertEquals(Status(true, null), Detection.status(true, true, ok, t0 + min, boot))
+        assertEquals("התזכורת כבויה", Detection.status(false, true, ok, t0, boot).reason)
+        assertEquals("חסרה הרשאת פעילות גופנית", Detection.status(true, false, ok, t0, boot).reason)
+        assertEquals("הרישום נכשל: 1000", Detection.status(true, true, ok.copy(lastFailed = true, error = "1000"), t0, boot).reason)
+        assertEquals("עוד לא נרשם", Detection.status(true, true, Reg(), t0, boot).reason)
+        assertEquals("רישום בתהליך", Detection.status(true, true, Reg(lastAttempt = t0), t0 + 1_000, boot).reason)
+        assertEquals("הטלפון הופעל מחדש מאז הרישום", Detection.status(true, true, Reg(boot - 1, boot - 1), t0, boot).reason)
+    }
+
+    @Test fun logKeepsNewest50() {
+        var log = emptyList<Int>()
+        repeat(60) { log = Detection.append(log, it) }
+        assertEquals(50, log.size)
+        assertEquals(59, log.first())
+        assertEquals(10, log.last())
     }
 
     @Test fun ownReminderNotificationIsNeverAnnounced() {

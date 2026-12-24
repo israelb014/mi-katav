@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.ibfix.mikatav.BuildConfig
 import com.ibfix.mikatav.core.AppMode
+import com.ibfix.mikatav.core.Detection.Trigger
 import com.ibfix.mikatav.core.Announcer
 import com.ibfix.mikatav.core.Kind
 import com.ibfix.mikatav.core.Msg
@@ -32,7 +33,7 @@ class NotifListener : NotificationListenerService() {
     override fun onListenerConnected() {
         Store.setServiceConnected(true)
         // Runs after every boot (the system binds the listener) and every rebind.
-        Glasses.sync(this, "listener connected")
+        Glasses.sync(this, Trigger.LISTENER)
         runCatching { activeNotifications?.forEach { announcer.prime(extract(it)) } }
     }
 
@@ -48,6 +49,8 @@ class NotifListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = onNotificationPosted(sbn, null)
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
+        // Any notification: re-register if the last success is 6 hours old, or retry a failure (once a minute at most).
+        Glasses.sync(this, Trigger.NOTIFICATION)
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
         val ranking = rankingMap?.let { m -> Ranking().takeIf { m.getRanking(sbn.key, it) } }
